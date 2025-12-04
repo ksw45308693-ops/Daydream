@@ -10,13 +10,17 @@ public class UnitController : MonoBehaviour
     public float maxHP = 100f;
     public float currentHP;
     public float moveSpeed = 2.0f;
-    public float attackRange = 1.0f;
+    public float attackRange = 1.0f; // [중요] 궁수는 이걸 길게(5.0) 설정
     public float attackPower = 20.0f;
     public float attackCooldown = 1.0f;
 
+    [Header("Ranged Attack (Optional)")]
+    public GameObject projectilePrefab; // [추가] 화살 프리팹 (비워두면 전사)
+    public Transform firePoint;         // [추가] 화살 나가는 위치 (활 끝)
+
     [Header("Components")]
     public Slider hpSlider;
-    public Animator anim; // [추가] 애니메이터 연결 슬롯
+    public Animator anim;
 
     private float lastAttackTime;
     private Transform target;
@@ -25,11 +29,7 @@ public class UnitController : MonoBehaviour
     void Start()
     {
         currentHP = maxHP;
-        if (hpSlider != null)
-        {
-            hpSlider.maxValue = maxHP;
-            hpSlider.value = currentHP;
-        }
+        if (hpSlider != null) { hpSlider.maxValue = maxHP; hpSlider.value = currentHP; }
     }
 
     void Update()
@@ -38,13 +38,11 @@ public class UnitController : MonoBehaviour
 
         if (target != null)
         {
-            // [추가] 적이 있으면 -> 공격 애니메이션 (1번)
             if (anim != null) anim.SetInteger("AnimState", 1);
             Attack();
         }
         else
         {
-            // [추가] 적이 없으면 -> 달리기 애니메이션 (2번)
             if (anim != null) anim.SetInteger("AnimState", 2);
             Move();
         }
@@ -59,7 +57,7 @@ public class UnitController : MonoBehaviour
     void DetectEnemy()
     {
         Vector2 dir = (myTeam == Team.Player) ? Vector2.right : Vector2.left;
-        Vector2 rayOrigin = transform.position + Vector3.up * 0.5f; // 무릎 높이 발사
+        Vector2 rayOrigin = transform.position + Vector3.up * 0.5f;
 
         Debug.DrawRay(rayOrigin, dir * attackRange, Color.red);
         RaycastHit2D hit = Physics2D.Raycast(rayOrigin, dir, attackRange, targetLayer);
@@ -74,15 +72,45 @@ public class UnitController : MonoBehaviour
         {
             lastAttackTime = Time.time;
 
-            // 데미지 처리 (Unit 또는 Tower)
-            UnitController enemyUnit = target.GetComponent<UnitController>();
-            if (enemyUnit != null && (int)enemyUnit.myTeam != (int)this.myTeam)
-                enemyUnit.TakeDamage(attackPower);
-
-            Tower tower = target.GetComponent<Tower>();
-            if (tower != null && (int)tower.myTeam != (int)this.myTeam)
-                tower.TakeDamage(attackPower);
+            // [수정된 부분] 화살 프리팹이 있으면 -> 원거리 공격!
+            if (projectilePrefab != null)
+            {
+                FireProjectile();
+            }
+            // 화살 프리팹이 없으면 -> 기존 근거리 공격!
+            else
+            {
+                MeleeAttack();
+            }
         }
+    }
+
+    // [신규] 화살 발사 함수
+    void FireProjectile()
+    {
+        // 화살 생성 위치가 없으면 그냥 내 위치에서 생성
+        Vector3 spawnPos = (firePoint != null) ? firePoint.position : transform.position;
+
+        GameObject arrowObj = Instantiate(projectilePrefab, spawnPos, Quaternion.identity);
+        Projectile arrowScript = arrowObj.GetComponent<Projectile>();
+
+        // 화살에게 "저 녀석(target)을 공격해!"라고 명령
+        // 적군의 팀 코드 계산 (내가 0이면 적은 1, 내가 1이면 적은 0)
+        int enemyTeamCode = (myTeam == Team.Player) ? 1 : 0;
+
+        arrowScript.Setup(target, enemyTeamCode, attackPower);
+    }
+
+    // [기존] 근접 공격 함수
+    void MeleeAttack()
+    {
+        UnitController enemyUnit = target.GetComponent<UnitController>();
+        if (enemyUnit != null && (int)enemyUnit.myTeam != (int)this.myTeam)
+            enemyUnit.TakeDamage(attackPower);
+
+        Tower tower = target.GetComponent<Tower>();
+        if (tower != null && (int)tower.myTeam != (int)this.myTeam)
+            tower.TakeDamage(attackPower);
     }
 
     public void TakeDamage(float damage)
@@ -97,6 +125,5 @@ public class UnitController : MonoBehaviour
         Destroy(gameObject);
     }
 
-    // [보너스] 혹시 애니메이션 이벤트 오류가 난다면 이 빈 함수를 추가하세요
     public void AttackMonster() { }
 }
